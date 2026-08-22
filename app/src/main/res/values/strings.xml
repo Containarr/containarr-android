@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Containarr</string>
+    <string name="app_description">Manage apps, containers, proxies, firewall policies, backups, domains, and updates on your Containarr server.</string>
+</resources>
