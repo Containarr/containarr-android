@@ -1,15 +1,17 @@
 # Containarr for Android
 
-Manage Containarr apps, Docker containers, reverse proxies, firewall policies, domains, backups, updates, and multiple servers from Android.
+Manage Containarr on the go with the Android app.
+
+## Installation
+
+The app is currently under review at Google Play. When it's approved, it can be purchased for a one-time fee of €0.99 in the App Store.
+
+> Why do I ask money? Quite simple. Publishing in Google Play is just no fun, and it also costs money to publish. It's also a nice donation for the project. If you really don't want to pay, you can always build it yourself.
 
 ## Building
 
-Open this directory in Android Studio, or run:
+Open in Android Studio and run on your device or simulator.
 
-```shell
-./gradlew assembleDebug
-```
+## Screenshots
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
-
-The app supports Android 10 and newer. It needs network access and intentionally permits cleartext HTTP so it can connect to Containarr instances on a local network. Saved credentials are encrypted with Android Keystore and excluded from device backup.
+<img src="Screenshots/Apps.png" width="200" /> <img src="Screenshots/Containers.png" width="200" /> <img src="Screenshots/Proxies.png" width="200" /> <img src="Screenshots/Firewall.png" width="200" />
