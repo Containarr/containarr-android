@@ -1,3 +1,7 @@
+# v1.0.3
+
+* Fixed white backgrounds and hard-to-read text during startup and server setup in dark mode.
+
 # v1.0.2
 
 * Fixed connections to local servers on Android 17 by requesting Nearby devices access when needed.

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -117,7 +118,7 @@ private fun LoadingScreen(label: String) {
 @Composable
 private fun ServerSetupScreen(session: AppSession) {
     val scope = rememberCoroutineScope()
-    FormPage(title = null) {
+    FormPage(Modifier.safeDrawingPadding()) {
         BrandHeader("Connect to Containarr", "Add the address of your server to get started.")
         FormSection("Server") {
             OutlinedTextField(
