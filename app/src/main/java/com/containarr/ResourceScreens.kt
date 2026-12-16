@@ -219,7 +219,7 @@ private fun AppDetailScreen(
                     Column { Text(app.name ?: "Unnamed app", fontWeight = FontWeight.Bold); StatusPill(state, when (state) { "running" -> "Live"; "provisioning" -> "Provisioning Certificate"; else -> state.replaceFirstChar { it.uppercase() } }) }
                 }
             }
-            if (!app.isDisabled && app.subdomain != null && !domain.isNullOrBlank()) {
+            if (!app.isDisabled && app.port != null && app.subdomain != null && !domain.isNullOrBlank()) {
                 val url = "${if (app.tls == "only_http") "http" else "https"}://${app.subdomain}.$domain"
                 FormSection("Public URL") { TextButton(onClick = { openUrl(context, url) }) { Icon(Icons.Default.Home, null); Spacer(Modifier.width(8.dp)); Text(url) } }
             }

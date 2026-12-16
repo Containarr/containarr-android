@@ -1,0 +1,68 @@
+{
+  "recyclarr": {
+    "category": "Media",
+    "version": 1,
+    "name": "Recyclarr",
+    "port": null,
+    "description": "Recyclarr automatically synchronizes TRaSH Guide settings with Sonarr and Radarr.",
+    "website": "https://recyclarr.dev",
+    "dockerImage": "ghcr.io/recyclarr/recyclarr:8",
+    "dockerPorts": [],
+    "dockerNetworkMode": "bridge",
+    "dockerVolumes": {
+      "$REQUIRED": "/config"
+    },
+    "dockerEnvironment": {
+      "TZ": "$TIMEZONE",
+      "CRON_SCHEDULE": "@daily",
+      "RECYCLARR_CREATE_CONFIG": "true"
+    },
+    "dockerUserId": 1000,
+    "dockerGroupId": 1000,
+    "logoUrl": "https://registry.containarr.com/recyclarr.png"
+  },
+  "sonarr": {
+    "category": "Media",
+    "version": 1,
+    "name": "Sonarr",
+    "port": 8989,
+    "description": "Sonarr is a TV series collection manager for Usenet and BitTorrent users.",
+    "website": "https://sonarr.tv",
+    "dockerImage": "docker.io/linuxserver/sonarr:latest",
+    "dockerPorts": [],
+    "dockerNetworkMode": "bridge",
+    "dockerVolumes": [
+      "$REQUIRED:/config",
+      "$REQUIRED:/tv",
+      "$REQUIRED:/downloads"
+    ],
+    "dockerEnvironment": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "$TIMEZONE"
+    },
+    "logoUrl": "https://registry.containarr.com/sonarr.png"
+  },
+  "unpackerr": {
+    "category": "Downloads",
+    "version": 1,
+    "name": "Unpackerr",
+    "port": null,
+    "description": "Unpackerr extracts completed downloads for Sonarr, Radarr, Lidarr, Readarr, and Whisparr.",
+    "website": "https://unpackerr.zip",
+    "dockerImage": "ghcr.io/unpackerr/unpackerr:latest",
+    "dockerPorts": [],
+    "dockerNetworkMode": "bridge",
+    "dockerVolumes": [
+      "$REQUIRED:/config",
+      "$REQUIRED:/downloads"
+    ],
+    "dockerEnvironment": {
+      "TZ": "$TIMEZONE",
+      "UN_LOG_FILE": "/downloads/unpackerr.log"
+    },
+    "dockerUserId": 1000,
+    "dockerGroupId": 1000,
+    "logoUrl": "https://registry.containarr.com/unpackerr.png"
+  }
+}

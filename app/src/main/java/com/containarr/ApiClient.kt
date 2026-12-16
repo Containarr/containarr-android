@@ -8,15 +8,31 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.CookieHandler
 import java.net.CookieManager
-import java.net.CookiePolicy
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 
 class ApiException(message: String, val unauthorized: Boolean = false) : Exception(message)
 
 class ApiClient(val baseUrl: String) {
     companion object {
-        val cookies = CookieManager(null, CookiePolicy.ACCEPT_ALL).also { CookieHandler.setDefault(it) }
+        // Each Containarr origin is a separate server, even on the same host.
+        val cookies = ConcurrentHashMap<URI, CookieManager>()
+
+        init {
+            CookieHandler.setDefault(object : CookieHandler() {
+                override fun get(uri: URI, headers: Map<String, List<String>>): Map<String, List<String>> =
+                    cookies[uri.resolve("/")]?.get(uri, headers).orEmpty()
+
+                override fun put(uri: URI, headers: Map<String, List<String>>) {
+                    cookies[uri.resolve("/")]?.put(uri, headers)
+                }
+            })
+        }
+    }
+
+    init {
+        cookies.putIfAbsent(URI(baseUrl).resolve("/"), CookieManager())
     }
 
     suspend fun objectRequest(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
@@ -36,6 +52,8 @@ class ApiClient(val baseUrl: String) {
         connection.setRequestProperty("Accept", "image/png")
         try {
             if (connection.responseCode == 200) BitmapFactory.decodeStream(connection.inputStream) else null
+        } catch (_: java.io.IOException) {
+            null
         } finally {
             connection.disconnect()
         }
@@ -54,6 +72,7 @@ class ApiClient(val baseUrl: String) {
         }
         try {
             val status = connection.responseCode
+            if (status == 401 && path == "/api/v1/auth/login") throw ApiException("Invalid username or password.")
             if (status == 401) throw ApiException("Your session has expired. Sign in again.", true)
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()

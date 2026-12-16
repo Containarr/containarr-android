@@ -66,12 +66,12 @@ private sealed interface SettingsRoute {
 @Composable
 fun SettingsScreen(session: AppSession, modifier: Modifier = Modifier) {
     var route by remember { mutableStateOf<SettingsRoute>(SettingsRoute.List) }
-    var domain by remember { mutableStateOf<DomainSettings?>(null) }
-    var backup by remember { mutableStateOf<BackupSettings?>(null) }
-    var updates by remember { mutableStateOf<ContainarrUpdateStatus?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var domain by remember(session.client?.baseUrl) { mutableStateOf<DomainSettings?>(null) }
+    var backup by remember(session.client?.baseUrl) { mutableStateOf<BackupSettings?>(null) }
+    var updates by remember(session.client?.baseUrl) { mutableStateOf<ContainarrUpdateStatus?>(null) }
+    var error by remember(session.client?.baseUrl) { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(refresh, session.client?.baseUrl) {
+    LaunchedEffect(refresh, session.client?.baseUrl, route == SettingsRoute.List) {
         if (route != SettingsRoute.List) return@LaunchedEffect
         try {
             val client = session.client ?: return@LaunchedEffect
@@ -93,7 +93,7 @@ fun SettingsScreen(session: AppSession, modifier: Modifier = Modifier) {
                     SettingsCard(Icons.AutoMirrored.Filled.List, "Servers", session.client?.baseUrl ?: "No server selected") { route = SettingsRoute.Servers }
                 }
                 domain?.let { value -> item("domain") { SettingsCard(Icons.Default.Home, "Domain", value.domain) { route = SettingsRoute.Domain(value) } } }
-                backup?.let { value -> item("backups") { SettingsCard(Icons.Default.Refresh, "Backups", if (value.configured) "${value.repositoryUrl} · ${value.branch}" else "Not configured") { route = SettingsRoute.Backup(value) } } }
+                backup?.let { value -> item("backups") { SettingsCard(Icons.Default.Refresh, "Backups", if (!value.configured) "Not configured" else if (value.strategy == "git") "${value.repositoryUrl} · ${value.branch}" else value.strategy.uppercase()) { route = SettingsRoute.Backup(value) } } }
                 updates?.let { value -> item("updates") { SettingsCard(Icons.Default.KeyboardArrowDown, "Containarr Updates", if (value.updateAvailable) "Version ${value.latestVersion ?: "new"} available" else "Version ${value.currentVersion}") { route = SettingsRoute.Updates(value) } } }
                 if (domain == null && backup == null && updates == null && error == null) {
                     item("loading") { Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() } }
@@ -172,11 +172,18 @@ private fun DomainScreen(session: AppSession, initial: DomainSettings, onBack: (
 private fun BackupScreen(session: AppSession, initial: BackupSettings, onBack: () -> Unit, onChanged: (BackupSettings) -> Unit) {
     val scope = rememberCoroutineScope(); val context = LocalContext.current; var settings by remember { mutableStateOf(initial) }; var repository by remember { mutableStateOf(initial.repositoryUrl) }; var branch by remember { mutableStateOf(initial.branch) }; var working by remember { mutableStateOf(false) }; var message by remember { mutableStateOf<String?>(null) }
     fun save() { if (working || repository.isBlank() || branch.isBlank()) return; working = true; message = null; scope.launch { try { settings = BackupSettings.from(session.client?.objectRequest("/api/v1/backup", "PUT", JSONObject().put("repositoryUrl", repository.trim()).put("branch", branch.trim())) ?: return@launch); onChanged(settings); if (settings.error == null) message = "Repository connected and backup pushed." } catch (exception: ApiException) { if (exception.unauthorized) session.sessionExpired() else message = exception.message } catch (exception: Exception) { message = exception.localizedMessage }; working = false } }
-    fun backupNow() { if (working) return; working = true; message = null; scope.launch { try { settings = BackupSettings.from(session.client?.objectRequest("/api/v1/backup", "POST") ?: return@launch); onChanged(settings); message = "Backup pushed." } catch (exception: ApiException) { if (exception.unauthorized) session.sessionExpired() else message = "Backup failed: ${exception.message}" } catch (exception: Exception) { message = "Backup failed: ${exception.localizedMessage}" }; working = false } }
+    fun backupNow() { if (working) return; working = true; message = null; scope.launch { try { settings = BackupSettings.from(session.client?.objectRequest("/api/v1/backup", "POST") ?: return@launch); onChanged(settings); message = settings.error ?: "Backup complete." } catch (exception: ApiException) { if (exception.unauthorized) session.sessionExpired() else message = "Backup failed: ${exception.message}" } catch (exception: Exception) { message = "Backup failed: ${exception.localizedMessage}" }; working = false } }
     PageScaffold("Backups", onBack = onBack) { modifier -> FormPage(modifier, title = null) {
-        FormSection("Deploy Key") { Text("Create a private, empty Git repository and add this deploy key with write access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(settings.publicKey, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall); Button(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Containarr deploy key", settings.publicKey)); message = "Deploy key copied." }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(8.dp)); Text("Copy Deploy Key") } }
-        FormSection("Git Repository") { OutlinedTextField(repository, { repository = it }, Modifier.fillMaxWidth(), label = { Text("Repository SSH URL") }); OutlinedTextField(branch, { branch = it }, Modifier.fillMaxWidth(), label = { Text("Branch") }); if (settings.configured) Row { Text("Status", Modifier.weight(1f)); StatusPill(if (settings.error == null) "ready" else "error", if (settings.error == null) "Connected" else "Error") }; settings.lastBackupAt?.let { DataRow("Last backup", it) } }
-        FormSection { if (settings.configured) Button(onClick = { backupNow() }, enabled = !working && !settings.backingUp) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Back Up Now") }; Button(onClick = { save() }, enabled = !working && repository.isNotBlank() && branch.isNotBlank()) { Text("Save Backup Settings") }; if (working || settings.backingUp) CircularProgressIndicator() }
+        if (settings.strategy == "git") {
+            FormSection("Deploy Key") { Text("Create a private, empty Git repository and add this deploy key with write access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(settings.publicKey, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall); Button(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Containarr deploy key", settings.publicKey)); message = "Deploy key copied." }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(8.dp)); Text("Copy Deploy Key") } }
+            FormSection("Git Repository") { OutlinedTextField(repository, { repository = it }, Modifier.fillMaxWidth(), label = { Text("Repository SSH URL") }); OutlinedTextField(branch, { branch = it }, Modifier.fillMaxWidth(), label = { Text("Branch") }); if (settings.configured) Row { Text("Status", Modifier.weight(1f)); StatusPill(if (settings.error == null) "ready" else "error", if (settings.error == null) "Connected" else "Error") }; settings.lastBackupAt?.let { DataRow("Last backup", it) } }
+        } else {
+            FormSection(settings.strategy.uppercase()) {
+                Text("Manage this backup destination in the Containarr web interface.")
+                settings.lastBackupAt?.let { DataRow("Last backup", it) }
+            }
+        }
+        FormSection { if (settings.configured) Button(onClick = { backupNow() }, enabled = !working && !settings.backingUp) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Back Up Now") }; if (settings.strategy == "git") Button(onClick = { save() }, enabled = !working && repository.isNotBlank() && branch.isNotBlank()) { Text("Save Backup Settings") }; if (working || settings.backingUp) CircularProgressIndicator() }
         settings.error?.let { ErrorText(it) }; message?.let { Text(it, color = if (it.contains("failed", true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
     } }
 }

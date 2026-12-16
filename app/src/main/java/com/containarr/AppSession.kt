@@ -1,12 +1,19 @@
 package com.containarr
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -21,7 +28,15 @@ sealed interface SessionRoute {
     data object Dashboard : SessionRoute
 }
 
-class AppSession(private val context: Context) {
+internal fun isLocalServer(host: String): Boolean {
+    if (host.trimEnd('.').endsWith(".local", ignoreCase = true)) return true
+    return InetAddress.getAllByName(host).any { address ->
+        address.isSiteLocalAddress || address.isLinkLocalAddress ||
+            (address is Inet6Address && (address.address[0].toInt() and 0xfe) == 0xfc)
+    }
+}
+
+class AppSession(private val context: Context, private val requestPermission: suspend (String) -> Boolean) {
     private val preferences = context.getSharedPreferences("containarr", Context.MODE_PRIVATE)
     var route: SessionRoute by mutableStateOf(SessionRoute.Loading)
     var serverInput by mutableStateOf("")
@@ -43,30 +58,9 @@ class AppSession(private val context: Context) {
             route = SessionRoute.Server
             return
         }
-        if (!savedServers.contains(savedServer)) {
-            savedServers.add(savedServer)
-            preferences.edit().putStringSet("servers", savedServers.toSet()).apply()
-        }
         serverInput = savedServer
-        client = ApiClient(savedServer)
         try {
-            val state = AuthState.from(client!!.objectRequest("/api/v1/auth/state"))
-            if (state.authenticated) {
-                currentUser = state.user
-                route = SessionRoute.Dashboard
-                return
-            }
-            val credentials = if (!state.onboardingRequired) readCredentials(savedServer) else null
-            if (credentials != null) {
-                username = credentials.first
-                try {
-                    authenticate(credentials.first, credentials.second, false, false)
-                    return
-                } catch (_: Exception) {
-                    errorMessage = "Saved sign-in expired. Enter your password to continue."
-                }
-            }
-            route = SessionRoute.Credentials(state.onboardingRequired)
+            selectServer(savedServer)
         } catch (error: Exception) {
             errorMessage = error.localizedMessage
             route = SessionRoute.Server
@@ -74,6 +68,7 @@ class AppSession(private val context: Context) {
     }
 
     suspend fun verifyServer() {
+        if (isWorking) return
         errorMessage = null
         isWorking = true
         try { selectServer(serverInput) } catch (error: Exception) { errorMessage = error.localizedMessage }
@@ -85,6 +80,13 @@ class AppSession(private val context: Context) {
         val uri = try { URI(value) } catch (_: Exception) { throw ApiException("Enter a valid HTTP or HTTPS URL.") }
         if (uri.scheme?.lowercase() !in listOf("http", "https") || uri.host.isNullOrBlank()) {
             throw ApiException("Enter a valid HTTP or HTTPS URL.")
+        }
+        if (Build.VERSION.SDK_INT >= 37 &&
+            context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED &&
+            withContext(Dispatchers.IO) { isLocalServer(uri.host!!) } &&
+            !requestPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        ) {
+            throw ApiException("To connect to this server, allow Nearby devices in Android Settings → Apps → Containarr → Permissions.")
         }
         val candidate = ApiClient(value)
         val state = AuthState.from(candidate.objectRequest("/api/v1/auth/state"))
@@ -142,10 +144,7 @@ class AppSession(private val context: Context) {
         if (removingCurrent) runCatching { client?.action("/api/v1/auth/logout") }
         savedServers.remove(server)
         preferences.edit().putStringSet("servers", savedServers.toSet()).remove("credential.$server").apply()
-        runCatching {
-            val uri = URI(server)
-            ApiClient.cookies.cookieStore.get(uri).toList().forEach { ApiClient.cookies.cookieStore.remove(uri, it) }
-        }
+        ApiClient.cookies.remove(URI(server).resolve("/"))
         if (!removingCurrent) return
         currentUser = null
         username = ""
@@ -172,10 +171,7 @@ class AppSession(private val context: Context) {
         if (signedOut != null) {
             runCatching { client?.action("/api/v1/auth/logout") }
             preferences.edit().remove("credential.$signedOut").apply()
-            runCatching {
-                val uri = URI(signedOut)
-                ApiClient.cookies.cookieStore.get(uri).toList().forEach { ApiClient.cookies.cookieStore.remove(uri, it) }
-            }
+            ApiClient.cookies.remove(URI(signedOut).resolve("/"))
         }
         currentUser = null
         username = ""
@@ -193,10 +189,7 @@ class AppSession(private val context: Context) {
 
     fun changeServer() {
         client?.baseUrl?.let { server ->
-            runCatching {
-                val uri = URI(server)
-                ApiClient.cookies.cookieStore.get(uri).toList().forEach { ApiClient.cookies.cookieStore.remove(uri, it) }
-            }
+            ApiClient.cookies.remove(URI(server).resolve("/"))
         }
         client = null
         currentUser = null

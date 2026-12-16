@@ -100,6 +100,7 @@ private fun LoadingBodyEditor(label: String) {
 @Composable
 private fun RegistryInstallScreen(session: AppSession, entry: RegistryEntry, domain: String?, policies: List<PolicyResource>, onBack: () -> Unit, onSaved: (AppResource) -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope()
+    val headless = entry.app.port == null
     var subdomain by remember { mutableStateOf(entry.id) }; var tls by remember { mutableStateOf("only_https") }; var policyId by remember { mutableStateOf("public") }
     var networkMode by remember { mutableStateOf(entry.app.dockerNetworkMode) }; var userId by remember { mutableStateOf(entry.app.dockerUserId?.toString().orEmpty()) }; var groupId by remember { mutableStateOf(entry.app.dockerGroupId?.toString().orEmpty()) }; var privileged by remember { mutableStateOf(entry.app.dockerPrivileged) }
     var environment by remember { mutableStateOf(entry.app.dockerEnvironment.toSortedMap().map { "${it.key}=${if (it.value == "$" + "TIMEZONE") TimeZone.getDefault().id else it.value}" }.joinToString("\n")) }
@@ -107,19 +108,41 @@ private fun RegistryInstallScreen(session: AppSession, entry: RegistryEntry, dom
     var saving by remember { mutableStateOf(false) }; var error by remember { mutableStateOf<String?>(null) }
     fun save() {
         if (saving || subdomain.isBlank()) return
+        if (listOf(volumes, devices, environment).any { it.contains("\$REQUIRED") }) {
+            error = "Replace each \$REQUIRED placeholder in the volumes, devices or environment before installing."
+            return
+        }
         saving = true; error = null
         val env = JSONObject(); environment.lines().forEach { line -> val trimmed = line.trim(); val split = trimmed.indexOf('='); if (split > 0) env.put(trimmed.substring(0, split).trim(), trimmed.substring(split + 1)) }
         val portArray = JSONArray(); ports.lines().forEach { line -> val parts = line.trim().split('/', limit = 2); val numbers = parts[0].split(':', limit = 2); if (numbers.size == 2) { val host = numbers[0].toIntOrNull(); val container = numbers[1].toIntOrNull(); if (host != null && container != null) portArray.put(DockerPort(host, container, if (parts.getOrNull(1)?.lowercase() == "udp") "udp" else "tcp").json()) } }
-        val payload = JSONObject().put("registryId", entry.id).put("subdomain", subdomain.trim()).put("tls", tls).put("dockerEnvironment", env)
+        val payload = JSONObject().put("subdomain", subdomain.trim()).put("tls", tls).put("dockerEnvironment", env)
             .put("dockerVolumes", JSONArray(volumes.lines().map { it.trim() }.filter { it.isNotEmpty() })).put("dockerDevices", JSONArray(devices.lines().map { it.trim() }.filter { it.isNotEmpty() }))
             .put("dockerPorts", portArray).put("dockerUserId", userId.toIntOrNull() ?: JSONObject.NULL).put("dockerGroupId", groupId.toIntOrNull() ?: JSONObject.NULL)
             .put("dockerPrivileged", privileged).put("dockerCapabilities", JSONArray(capabilities.lines().map { it.trim() }.filter { it.isNotEmpty() })).put("dockerNetworkMode", networkMode).put("policyId", policyId)
-        scope.launch { try { val saved = AppResource.from(session.client?.objectRequest("/api/v1/app/registry", "POST", payload) ?: return@launch); onSaved(saved) } catch (exception: ApiException) { if (exception.unauthorized) session.sessionExpired() else error = exception.message } catch (exception: Exception) { error = exception.localizedMessage }; saving = false }
+        // The registry endpoint requires a web port. Custom apps can omit it.
+        val path = if (headless) {
+            payload.put("name", entry.app.name).put("dockerImage", entry.app.dockerImage)
+            "/api/v1/app"
+        } else {
+            payload.put("registryId", entry.id)
+            "/api/v1/app/registry"
+        }
+        scope.launch { try { val saved = AppResource.from(session.client?.objectRequest(path, "POST", payload) ?: return@launch); onSaved(saved) } catch (exception: ApiException) { if (exception.unauthorized) session.sessionExpired() else error = exception.message } catch (exception: Exception) { error = exception.localizedMessage }; saving = false }
     }
     PageScaffold("Install ${entry.app.name}", onBack = onBack, actions = { TextButton(onClick = { save() }, enabled = !saving && subdomain.isNotBlank()) { Text("Install", fontWeight = FontWeight.Bold) } }) { modifier ->
         FormPage(modifier, title = null) {
+            error?.let { ErrorText(it) }
             FormSection { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { RemoteLogo(entry.app.logoUrl, 54); Column(Modifier.weight(1f)) { Text(entry.app.name, fontWeight = FontWeight.Bold); Text(entry.app.description, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(entry.app.dockerImage, style = MaterialTheme.typography.bodySmall) }; IconButton(onClick = { openUrl(context, entry.app.website) }) { Icon(Icons.Default.Home, "Open website") } } }
-            FormSection("Access") { OutlinedTextField(subdomain, { subdomain = it }, Modifier.fillMaxWidth(), label = { Text("Subdomain") }, singleLine = true); if (!domain.isNullOrBlank()) DataRow("Public URL", if (subdomain.isBlank()) domain else "$subdomain.$domain"); ChoiceField("TLS", tls, tlsChoices) { tls = it }; ChoiceField("Firewall Policy", policyId, policies.sortedBy { it.name.lowercase() }.map { it.id to it.name }) { policyId = it } }
+            FormSection("Access") {
+                OutlinedTextField(subdomain, { subdomain = it }, Modifier.fillMaxWidth(), label = { Text("Subdomain") }, singleLine = true)
+                if (headless) {
+                    Text("This app has no web port. It will be installed as a custom app.")
+                } else if (!domain.isNullOrBlank()) {
+                    DataRow("Public URL", if (subdomain.isBlank()) domain else "$subdomain.$domain")
+                }
+                ChoiceField("TLS", tls, tlsChoices) { tls = it }
+                ChoiceField("Firewall Policy", policyId, policies.sortedBy { it.name.lowercase() }.map { it.id to it.name }) { policyId = it }
+            }
             FormSection("Docker") { ChoiceField("Network", networkMode, listOf("bridge" to "Bridge", "host" to "Host")) { networkMode = it }; NumberField("User ID (default)", userId) { userId = it }; NumberField("Group ID (default)", groupId) { groupId = it }; Row(verticalAlignment = Alignment.CenterVertically) { Text("Privileged", Modifier.weight(1f)); Switch(privileged, { privileged = it }) } }
             LongTextField("Environment", environment, { environment = it }, supporting = "One KEY=value entry per line."); LongTextField("Volumes", volumes, { volumes = it }, supporting = "One host:container mapping per line."); LongTextField("Devices", devices, { devices = it }, 3); LongTextField("Published Ports", ports, { ports = it }, 3, "One host:container/protocol mapping per line."); LongTextField("Capabilities", capabilities, { capabilities = it }, 3)
             if (saving) CircularProgressIndicator(); error?.let { ErrorText(it) }

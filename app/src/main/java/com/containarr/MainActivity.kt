@@ -1,6 +1,8 @@
 package com.containarr
 
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.containarr.ui.theme.ContainarrTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -73,7 +76,20 @@ enum class DashboardTab(val label: String) { Apps("Apps"), Containers("Container
 @Composable
 fun ContainarrApp() {
     val context = LocalContext.current
-    val session = remember { AppSession(context.applicationContext) }
+    var pending by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        pending?.complete(granted)
+        pending = null
+    }
+    val session = remember {
+        AppSession(context.applicationContext) { name ->
+            val result = pending ?: CompletableDeferred<Boolean>().also {
+                pending = it
+                permission.launch(name)
+            }
+            result.await()
+        }
+    }
     LaunchedEffect(Unit) { session.restore() }
     when (val route = session.route) {
         SessionRoute.Loading -> LoadingScreen("Connecting…")

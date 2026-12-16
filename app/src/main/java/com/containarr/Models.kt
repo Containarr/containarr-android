@@ -98,7 +98,7 @@ data class AppResource(
 }
 
 data class RegistryApp(
-    val category: String, val version: Int, val name: String, val logoUrl: String, val port: Int,
+    val category: String, val version: Int, val name: String, val logoUrl: String, val port: Int?,
     val description: String, val website: String, val dockerImage: String, val dockerPorts: List<DockerPort>,
     val dockerNetworkMode: String, val dockerVolumes: List<String>, val dockerDevices: List<String>,
     val dockerEnvironment: Map<String, String>, val dockerUserId: Int?, val dockerGroupId: Int?,
@@ -114,7 +114,7 @@ data class RegistryApp(
             }
             return RegistryApp(
                 json.getString("category"), json.getInt("version"), json.getString("name"),
-                json.getString("logoUrl"), json.getInt("port"), json.getString("description"),
+                json.getString("logoUrl"), json.intOrNull("port"), json.getString("description"),
                 json.getString("website"), json.getString("dockerImage"),
                 json.optJSONArray("dockerPorts")?.let { a -> List(a.length()) { DockerPort.from(a.getJSONObject(it)) } } ?: emptyList(),
                 json.optString("dockerNetworkMode", "bridge"), mappings("dockerVolumes"), mappings("dockerDevices"),
@@ -259,12 +259,12 @@ data class DomainReachability(
 }
 
 data class BackupSettings(
-    val repositoryUrl: String, val branch: String, val publicKey: String, val configured: Boolean,
+    val strategy: String, val repositoryUrl: String, val branch: String, val publicKey: String, val configured: Boolean,
     val backingUp: Boolean, val lastBackupAt: String?, val error: String?,
 ) {
     companion object {
         fun from(json: JSONObject) = BackupSettings(
-            json.getString("repositoryUrl"), json.getString("branch"), json.getString("publicKey"),
+            json.optString("strategy", "git"), json.getString("repositoryUrl"), json.getString("branch"), json.getString("publicKey"),
             json.getBoolean("configured"), json.getBoolean("backingUp"),
             json.stringOrNull("lastBackupAt"), json.stringOrNull("error"),
         )
